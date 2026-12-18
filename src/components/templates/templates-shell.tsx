@@ -1,0 +1,348 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState, type FormEvent } from "react";
+
+import { DocumentThumbnail } from "@/components/shared/document-thumbnail";
+import { ShellButton } from "@/components/shared/form-shell";
+import { InvitationCopyFields } from "@/components/shared/invitation-copy-fields";
+import { PageHeader } from "@/components/shared/page-header";
+import { StatusPanel } from "@/components/shared/status-panel";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import type { InvitationCopy } from "@/lib/schemas/invitation";
+import type { TemplateListItem } from "@/lib/templates";
+
+type TemplatesShellProps = {
+  folder?: { id: string; name: string };
+  initialState?: "error";
+  templates?: readonly TemplateListItem[];
+};
+
+const pageDescription =
+  "Documents you send often, with their fields and signing order already in place.";
+
+export function TemplatesShell({
+  folder,
+  initialState,
+  templates = [],
+}: TemplatesShellProps) {
+  const router = useRouter();
+  const folderQuery = folder ? `?folder=${encodeURIComponent(folder.id)}` : "";
+  const [pendingDelete, setPendingDelete] = useState<TemplateListItem | null>(
+    null,
+  );
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [editingTemplate, setEditingTemplate] =
+    useState<TemplateListItem | null>(null);
+  const [invitation, setInvitation] = useState<InvitationCopy>({
+    subject: null,
+    message: null,
+  });
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+
+  async function handleSaveInvitation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editingTemplate || isSaving) {
+      return;
+    }
+
+    const genericError = "Unable to save the template invitation.";
+    setSaveError(null);
+    setIsSaving(true);
+
+    try {
+      const response = await fetch(`/api/templates/${editingTemplate.id}`, {
+        body: JSON.stringify(invitation),
+        headers: { "content-type": "application/json" },
+        method: "PATCH",
+      });
+
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        setSaveError(payload?.error ?? genericError);
+        return;
+      }
+
+      setEditingTemplate(null);
+      router.refresh();
+    } catch {
+      setSaveError(genericError);
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function handleConfirmDelete() {
+    if (!pendingDelete || isDeleting) {
+      return;
+    }
+
+    setDeleteError(null);
+    setIsDeleting(true);
+
+    try {
+      const response = await fetch(`/api/templates/${pendingDelete.id}`, {
+        method: "DELETE",
+      });
+
+      // Already gone is as good as deleted.
+      if (!response.ok && response.status !== 404) {
+        const payload = (await response.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+
+        setDeleteError(payload?.error ?? "Unable to delete this template.");
+        return;
+      }
+
+      setPendingDelete(null);
+      router.refresh();
+    } catch {
+      setDeleteError("Unable to delete this template.");
+    } finally {
+      setIsDeleting(false);
+    }
+  }
+
+  if (initialState === "error") {
+    return (
+      <div className="space-y-5">
+        <PageHeader
+          description={
+            folder ? `Start an agreement in ${folder.name}.` : pageDescription
+          }
+          title="Templates"
+        />
+        <StatusPanel
+          action={{ href: `/templates${folderQuery}`, label: "Retry" }}
+          description="We couldn't load your templates. Try again in a moment."
+          title="Couldn't load templates"
+          tone="error"
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        description={
+          folder ? `Start an agreement in ${folder.name}.` : pageDescription
+        }
+        title="Templates"
+      />
+
+      {templates.length === 0 ? (
+        <section
+          className="panel px-6 py-14 sm:py-16"
+          data-animate="enter"
+          data-animate-delay="1"
+        >
+          <div className="mx-auto flex max-w-lg flex-col items-center gap-5 text-center">
+            <span className="flex h-28 items-center justify-center">
+              <DocumentThumbnail title="" />
+            </span>
+            <div className="space-y-2">
+              <h2 className="text-2xl font-extrabold tracking-[-0.03em] text-(--fg)">
+                No templates yet
+              </h2>
+              <p className="text-[0.9375rem] leading-6 text-(--secondary)">
+                Open any document you have prepared or sent and choose Save as
+                template. Next time, you only name the people who sign.
+              </p>
+            </div>
+            <ShellButton href={`/dashboard${folderQuery}`}>
+              Go to documents
+            </ShellButton>
+          </div>
+        </section>
+      ) : (
+        <section
+          className="panel p-5 sm:p-7"
+          data-animate="enter"
+          data-animate-delay="1"
+        >
+          <ul className="space-y-3">
+            {templates.map((template) => (
+              <li
+                className="well flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5"
+                key={template.id}
+              >
+                <div className="min-w-0 space-y-2">
+                  <h2 className="truncate text-[1.0625rem] font-extrabold text-(--fg)">
+                    {template.name}
+                  </h2>
+                  <p className="text-sm leading-6 text-(--secondary)">
+                    {template.pageCountLabel} · {template.fieldCountLabel} ·
+                    Saved {template.createdAtLabel}
+                  </p>
+                  <ul
+                    aria-label={`Signers in ${template.name}`}
+                    className="flex flex-wrap gap-2"
+                  >
+                    {template.roleNames.map((roleName, index) => (
+                      <li
+                        className="pill pill-neutral"
+                        key={`${String(index)}-${roleName}`}
+                      >
+                        {index + 1}. {roleName}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <button
+                    aria-label={`Edit invitation for ${template.name}`}
+                    className="btn-quiet min-h-11 px-4"
+                    onClick={() => {
+                      setInvitation(
+                        template.invitation ?? { subject: null, message: null },
+                      );
+                      setSaveError(null);
+                      setEditingTemplate(template);
+                    }}
+                    type="button"
+                  >
+                    Edit invitation
+                  </button>
+                  <button
+                    aria-label={`Delete the template ${template.name}`}
+                    className="btn-quiet btn-quiet-danger min-h-11 px-4"
+                    onClick={() => {
+                      setDeleteError(null);
+                      setPendingDelete(template);
+                    }}
+                    type="button"
+                  >
+                    Delete
+                  </button>
+                  {!folder ? (
+                    <ShellButton
+                      className="min-h-11"
+                      href={`/templates/${template.id}/send-many`}
+                      variant="secondary"
+                    >
+                      Send to many
+                    </ShellButton>
+                  ) : null}
+                  <ShellButton
+                    className="min-h-11"
+                    href={`/templates/${template.id}/use${folderQuery}`}
+                  >
+                    Use template
+                  </ShellButton>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {editingTemplate ? (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open && !isSaving) {
+              setEditingTemplate(null);
+            }
+          }}
+        >
+          <DialogContent className="max-w-lg sm:p-8" showCloseButton={false}>
+            <form className="space-y-4" onSubmit={handleSaveInvitation}>
+              <DialogHeader className="space-y-3">
+                <DialogTitle>Edit invitation</DialogTitle>
+                <DialogDescription>
+                  Future drafts from {editingTemplate.name} will start with this
+                  email subject and message.
+                </DialogDescription>
+              </DialogHeader>
+              <InvitationCopyFields
+                disabled={isSaving}
+                onChange={setInvitation}
+                value={invitation}
+              />
+              {saveError ? (
+                <div className="notice notice-danger" role="alert">
+                  <p>{saveError}</p>
+                </div>
+              ) : null}
+              <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
+                <ShellButton
+                  disabled={isSaving}
+                  onClick={() => setEditingTemplate(null)}
+                  variant="secondary"
+                >
+                  Cancel
+                </ShellButton>
+                <ShellButton loading={isSaving} type="submit">
+                  {isSaving ? "Saving..." : "Save invitation"}
+                </ShellButton>
+              </div>
+            </form>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+
+      {pendingDelete ? (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open && !isDeleting) {
+              setPendingDelete(null);
+            }
+          }}
+        >
+          <DialogContent className="max-w-md sm:p-8" showCloseButton={false}>
+            <div className="space-y-4">
+              <DialogHeader className="space-y-3">
+                <DialogTitle>Delete this template?</DialogTitle>
+                <DialogDescription asChild>
+                  <div className="space-y-2 text-sm leading-6 text-(--secondary)">
+                    <p>
+                      &ldquo;{pendingDelete.name}&rdquo; will be removed for
+                      good.
+                    </p>
+                    <p>Documents you already made from it are not affected.</p>
+                  </div>
+                </DialogDescription>
+              </DialogHeader>
+
+              {deleteError ? (
+                <div className="notice notice-danger" role="alert">
+                  <p>{deleteError}</p>
+                </div>
+              ) : null}
+
+              <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
+                <ShellButton
+                  disabled={isDeleting}
+                  onClick={() => setPendingDelete(null)}
+                  variant="secondary"
+                >
+                  Cancel
+                </ShellButton>
+                <ShellButton
+                  loading={isDeleting}
+                  onClick={handleConfirmDelete}
+                  variant="danger"
+                >
+                  {isDeleting ? "Deleting..." : "Delete template"}
+                </ShellButton>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+    </div>
+  );
+}
