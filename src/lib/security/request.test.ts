@@ -11,6 +11,37 @@ import {
 const onVercel = { VERCEL: "1" };
 const elsewhere = {};
 
+test("private proxies are recognized equally as IPv4 and mapped IPv6", () => {
+  const visitor = "198.51.100.7";
+  const read = (proxy: string) =>
+    getClientIpAddress(
+      new Headers({ "x-forwarded-for": `${visitor}, ${proxy}` }),
+      elsewhere,
+    );
+
+  for (const proxy of [
+    "10.1.2.3",
+    "100.64.0.1",
+    "127.0.0.1",
+    "169.254.0.1",
+    "172.16.0.1",
+    "172.31.255.254",
+    "192.168.0.1",
+  ]) {
+    assert.equal(read(proxy), visitor);
+    assert.equal(read(`::ffff:${proxy}`), visitor);
+  }
+  assert.equal(read("::FFFF:ac10:1"), visitor);
+
+  for (const address of [
+    "::ffff:172.15.255.255",
+    "::ffff:172.32.0.1",
+    "2001:db8::1",
+  ]) {
+    assert.equal(read(address), address);
+  }
+});
+
 test("on Vercel, the address Vercel wrote wins over one the visitor could have sent", () => {
   const headers = new Headers({
     "cf-connecting-ip": "198.51.100.9",
