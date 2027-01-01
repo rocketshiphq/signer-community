@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, before, test } from "node:test";
+import { after, afterEach, before, test } from "node:test";
 
 import type pg from "pg";
 
@@ -34,7 +34,9 @@ before(async () => {
   database = await openTestDatabase();
 });
 
-after(async () => {
+// Each run scans every eligible sender. A later simulated day can expire
+// the preceding day's claims, so each case must remove its own senders.
+afterEach(async () => {
   await database.query('DELETE FROM "user" WHERE id = ANY($1)', [senders]);
   const keys = senders.flatMap((id) =>
     ["2010-04-05", "2010-04-06", new Date().toISOString().slice(0, 10)].map(
@@ -45,6 +47,10 @@ after(async () => {
     ),
   );
   await database.query("DELETE FROM rate_limits WHERE key = ANY($1)", [keys]);
+  senders.length = 0;
+});
+
+after(async () => {
   await database.end();
 });
 
