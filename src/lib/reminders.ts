@@ -31,6 +31,7 @@ import {
   type EmailService,
 } from "./services/email.ts";
 import {
+  buildAccountLine,
   buildDeadlineLine,
   describeRequestedAction,
 } from "./services/signing-invitation-email.ts";
@@ -55,6 +56,7 @@ type ReminderEnvelopeRow = {
   id: string;
   ownerEmail: string;
   ownerName: string | null;
+  part11: boolean;
   reminderIntervalDays: number | null;
   reminderSchedule: FixedReminderSchedule | null;
   status: EnvelopeRecord["status"];
@@ -99,6 +101,7 @@ type PersistedReminder = {
   auditEventId: string;
   envelopeExpiresAt: number | null;
   envelopeId: string;
+  envelopePart11: boolean;
   envelopeTitle: string;
   issuedLink: IssuedSigningLink;
   nextAvailableAt: number;
@@ -176,6 +179,7 @@ async function getReminderEnvelope(
         e.id,
         e.user_id AS "userId",
         e.title,
+        e.part11,
         e.status,
         e.delivery,
         e.expires_at AS "expiresAt",
@@ -259,6 +263,7 @@ function buildReminderEmail(input: {
   envelopeTitle: string;
   expiresAt?: number | null;
   kind: ReminderRequest["kind"];
+  part11: boolean;
   senderName: string;
   signerEmail: string;
   signerName: string;
@@ -267,6 +272,11 @@ function buildReminderEmail(input: {
 }) {
   const automatic = input.kind === "automatic";
   const action = describeRequestedAction(input.signerRole);
+  const accountLine = buildAccountLine(
+    input.branding.productName,
+    action.accountLine,
+    input.part11,
+  );
   const subject = automatic
     ? `Reminder: ${input.senderName} is waiting for your ${action.noun} on "${input.envelopeTitle}"`
     : `${input.senderName} sent you a reminder to ${action.verb} "${input.envelopeTitle}"`;
@@ -283,7 +293,7 @@ function buildReminderEmail(input: {
     input.signingUrl,
     ...(deadlineLine ? ["", deadlineLine] : []),
     "",
-    `You do not need a ${input.branding.productName} account to ${action.accountLine}.`,
+    accountLine,
     "If you receive a newer invitation or reminder link, use the newest one.",
   ].join("\n");
   const htmlBody = [
@@ -291,7 +301,7 @@ function buildReminderEmail(input: {
     `<p>${escapeHtml(introLine)}</p>`,
     `<p><a href="${escapeHtml(input.signingUrl)}">${escapeHtml(action.linkText)}</a></p>`,
     deadlineLine ? `<p>${escapeHtml(deadlineLine)}</p>` : "",
-    `<p>You do not need a ${escapeHtml(input.branding.productName)} account to ${action.accountLine}.</p>`,
+    `<p>${escapeHtml(accountLine)}</p>`,
     "<p>If you receive a newer invitation or reminder link, use the newest one.</p>",
   ].join("");
   const legalFooter = withUserEmailLegalFooter(
@@ -575,6 +585,7 @@ async function persistReminder(
       auditEventId: auditEvent.id,
       envelopeExpiresAt: persistedEnvelope.expiresAt,
       envelopeId,
+      envelopePart11: persistedEnvelope.part11,
       envelopeTitle: persistedEnvelope.title,
       issuedLink,
       nextAvailableAt: getManualNudgeAvailableAt(dispatchedAt),
@@ -623,6 +634,7 @@ async function deliverReminder(
           envelopeTitle: persisted.envelopeTitle,
           expiresAt: persisted.envelopeExpiresAt,
           kind,
+          part11: persisted.envelopePart11,
           senderName: persisted.senderName,
           signerEmail: persisted.signerEmail,
           signerName: persisted.signerName,
