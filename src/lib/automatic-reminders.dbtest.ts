@@ -198,6 +198,8 @@ test("the daily job reminds the waiting signer once per interval", async () => {
     'Reminder: Sam Sender is waiting for your signature on "Lease"',
   );
   assert.match(reminder.textBody, /This request expires on /);
+  assert.match(reminder.textBody, /do not need a .+ account to sign/);
+  assert.match(reminder.htmlBody ?? "", /do not need a .+ account to sign/);
   assert.ok(link);
 
   // The reminder carries a new link, which lasts until the same deadline.
@@ -220,6 +222,51 @@ test("the daily job reminds the waiting signer once per interval", async () => {
   await run(firstRunAt + 3 * DAY, service);
   assert.equal(toSigner().length, 2);
   assert.equal((await verifyAuditChain(due.envelopeId, database)).ok, true);
+});
+
+test("Part 11 manual and automatic reminders require the signer's own account", async () => {
+  const automatic = await createSentEnvelope({ reminderIntervalDays: 3 });
+  await database.query("UPDATE envelopes SET part11 = true WHERE id = $1", [
+    automatic.envelopeId,
+  ]);
+  const automaticEmail = recordingEmailService();
+
+  await sendAutomaticEnvelopeReminder(automatic.envelopeId, {
+    database,
+    emailService: automaticEmail.service,
+    nowUnixTimestamp: SENT_AT + 3 * DAY,
+  });
+
+  const manual = await createSentEnvelope({ reminderIntervalDays: 3 });
+  await database.query("UPDATE envelopes SET part11 = true WHERE id = $1", [
+    manual.envelopeId,
+  ]);
+  const manualEmail = recordingEmailService();
+
+  await sendManualEnvelopeNudge(
+    manual.userId,
+    manual.envelopeId,
+    { senderEmail: "sender@example.test", senderName: "Sam Sender" },
+    {
+      database,
+      emailService: manualEmail.service,
+      nowUnixTimestamp: SENT_AT + DAY,
+    },
+  );
+
+  assert.equal(automaticEmail.sent.length, 1);
+  assert.equal(manualEmail.sent.length, 1);
+  assert.equal(automaticEmail.sent[0]!.template, "automatic_reminder");
+  assert.equal(manualEmail.sent[0]!.template, "manual_nudge");
+
+  const accountCopy =
+    /You will be asked for the email address and password of your own .+ account to sign\./;
+  for (const message of [automaticEmail.sent[0]!, manualEmail.sent[0]!]) {
+    for (const body of [message.textBody, message.htmlBody ?? ""]) {
+      assert.match(body, accountCopy);
+      assert.doesNotMatch(body, /do not need a .+ account to sign/);
+    }
+  }
 });
 
 test("fixed reminders follow the signer turn on days 3 and 7 and stop", async () => {

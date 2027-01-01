@@ -1112,6 +1112,10 @@ test("in Part 11 mode a verified account signs, with its password and a stated m
       to: signerEmail,
     });
     expect(invitation.attachments ?? []).toHaveLength(0);
+    const part11AccountCopy =
+      /You will be asked for the email address and password of your own .+ account to sign\./;
+    expect(invitation.text).toMatch(part11AccountCopy);
+    expect(invitation.html ?? "").toMatch(part11AccountCopy);
     const signerContext = await browser.newContext({
       viewport: { height: 900, width: 1440 },
     });

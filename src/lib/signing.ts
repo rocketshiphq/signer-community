@@ -3295,6 +3295,7 @@ async function submitSigningOnce(
                 context.envelope.id,
                 database,
               ),
+              part11: context.envelope.part11 ?? false,
               role: nextSignerDelivery.role,
               senderName: normalizeSenderName(context.sender),
               signerEmail: nextSignerDelivery.email,

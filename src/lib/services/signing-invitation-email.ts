@@ -7,6 +7,7 @@ import { type TransactionalEmailMessage } from "./email.ts";
 type SigningInvitationEmailInput = {
   branding: Branding;
   envelopeTitle: string;
+  part11: boolean;
   invitation?: { message: string | null; subject: string | null };
   /** The envelope's deadline, when it has one. */
   expiresAt?: number | null;
@@ -46,11 +47,26 @@ export function describeRequestedAction(
       };
 }
 
+export function buildAccountLine(
+  productName: string,
+  accountLine: string,
+  part11: boolean,
+): string {
+  return part11
+    ? `You will be asked for the email address and password of your own ${productName} account to ${accountLine}.`
+    : `You do not need a ${productName} account to ${accountLine}.`;
+}
+
 export function buildSigningInvitationEmail(
   input: SigningInvitationEmailInput,
 ): TransactionalEmailMessage {
   const { productName } = input.branding;
   const action = describeRequestedAction(input.role);
+  const accountLine = buildAccountLine(
+    productName,
+    action.accountLine,
+    input.part11,
+  );
   const subject =
     input.invitation?.subject ??
     `${input.senderName} requested your ${action.noun} on "${input.envelopeTitle}"`;
@@ -66,7 +82,7 @@ export function buildSigningInvitationEmail(
     input.signingUrl,
     ...(deadlineLine ? ["", deadlineLine] : []),
     "",
-    `You do not need a ${productName} account to ${action.accountLine}.`,
+    accountLine,
     "If you receive a newer invitation or reminder link, use the newest one.",
   ].join("\n");
   const htmlBody = [
@@ -75,7 +91,7 @@ export function buildSigningInvitationEmail(
     message ? `<p>${escapeHtml(message).replace(/\r?\n/g, "<br>")}</p>` : "",
     `<p><a href="${escapeHtml(input.signingUrl)}">${escapeHtml(action.linkText)}</a></p>`,
     deadlineLine ? `<p>${escapeHtml(deadlineLine)}</p>` : "",
-    `<p>You do not need a ${escapeHtml(productName)} account to ${action.accountLine}.</p>`,
+    `<p>${escapeHtml(accountLine)}</p>`,
     "<p>If you receive a newer invitation or reminder link, use the newest one.</p>",
   ].join("");
   const legalFooter = withUserEmailLegalFooter(
