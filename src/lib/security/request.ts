@@ -1,4 +1,4 @@
-import { isIP } from "node:net";
+import { BlockList, isIP } from "node:net";
 
 type IpEnv = Record<string, string | undefined>;
 
@@ -6,21 +6,21 @@ function firstAddress(value: string | null): string | null {
   return value?.split(",")[0]?.trim() || null;
 }
 
+// Node matches these subnets against both IPv4 and IPv4-mapped IPv6.
+const internalIPv4 = new BlockList();
+internalIPv4.addSubnet("10.0.0.0", 8);
+internalIPv4.addSubnet("100.64.0.0", 10);
+internalIPv4.addSubnet("127.0.0.0", 8);
+internalIPv4.addSubnet("169.254.0.0", 16);
+internalIPv4.addSubnet("172.16.0.0", 12);
+internalIPv4.addSubnet("192.168.0.0", 16);
+
 /** An address on a private network, or the machine itself. */
 function isInternalAddress(address: string): boolean {
   const version = isIP(address);
 
   if (version === 4) {
-    const [a = 0, b = 0] = address.split(".").map(Number);
-
-    return (
-      a === 10 ||
-      a === 127 ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168)
-    );
+    return internalIPv4.check(address, "ipv4");
   }
 
   if (version === 6) {
@@ -31,9 +31,7 @@ function isInternalAddress(address: string): boolean {
       lower.startsWith("fc") ||
       lower.startsWith("fd") ||
       lower.startsWith("fe80:") ||
-      lower.startsWith("::ffff:127.") ||
-      lower.startsWith("::ffff:10.") ||
-      lower.startsWith("::ffff:192.168.")
+      internalIPv4.check(address, "ipv6")
     );
   }
 
